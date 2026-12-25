@@ -1,0 +1,228 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  PEDAGOGICAL_MANAGER
+  TRAINER
+  TRAINEE
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum CohortStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum TraineeStatus {
+  ACTIVE
+  COMPLETED
+  WITHDRAWN
+  SUSPENDED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  name               String
+  email              String   @unique
+  passwordHash       String
+  role               UserRole @default(TRAINER)
+  status             UserStatus @default(ACTIVE)
+  sessions           Session[]
+  trainerAssignments TrainerAssignment[]
+  recordedAttendance Attendance[] @relation("AttendanceRecorder")
+  createdAuditLogs   AuditLog[] @relation("AuditActor")
+  traineeProfile     Trainee?
+  trainerProfile     TrainerProfile?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([userId, expiresAt])
+}
+
+model Specialty {
+  id        String @id @default(cuid())
+  name      String @unique
+  programs  TrainingProgram[]
+  trainees  Trainee[]
+  trainerSpecialties TrainerSpecialty[]
+  subjects  Subject[]
+  createdAt DateTime @default(now())
+}
+
+model TrainingProgram {
+  id          String @id @default(cuid())
+  name        String
+  specialtyId String
+  specialty   Specialty @relation(fields: [specialtyId], references: [id])
+  cohorts     Cohort[]
+  @@unique([name, specialtyId])
+}
+
+model Cohort {
+  id          String @id @default(cuid())
+  name        String
+  programId   String
+  startDate   DateTime?
+  endDate     DateTime?
+  status      CohortStatus @default(PLANNED)
+  program     TrainingProgram @relation(fields: [programId], references: [id])
+  enrollments Enrollment[]
+  trainerAssignments TrainerAssignment[]
+  trainingSessions TrainingSession[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([programId, status])
+}
+
+model Trainee {
+  id                 String @id @default(cuid())
+  userId             String? @unique
+  specialtyId        String
+  registrationNumber String @unique
+  firstName          String
+  lastName           String
+  phone              String?
+  birthDate          DateTime?
+  status             TraineeStatus @default(ACTIVE)
+  user               User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  specialty          Specialty @relation(fields: [specialtyId], references: [id])
+  enrollments        Enrollment[]
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  @@index([lastName, firstName])
+  @@index([specialtyId, status])
+}
+
+model Enrollment {
+  id        String @id @default(cuid())
+  traineeId String
+  cohortId  String
+  trainee   Trainee @relation(fields: [traineeId], references: [id])
+  cohort    Cohort @relation(fields: [cohortId], references: [id])
+  attendances Attendance[]
+  enrolledAt DateTime @default(now())
+  @@unique([traineeId, cohortId])
+  @@index([cohortId])
+}
+
+model TrainerAssignment {
+  id       String @id @default(cuid())
+  userId   String
+  cohortId String
+  user     User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cohort   Cohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  @@unique([userId, cohortId])
+}
+
+model TrainingSession {
+  id          String @id @default(cuid())
+  cohortId    String
+  title       String
+  startsAt    DateTime
+  endsAt      DateTime
+  trainerId   String?
+  cohort      Cohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  attendances Attendance[]
+  createdAt   DateTime @default(now())
+  @@index([cohortId, startsAt])
+}
+
+model Attendance {
+  id           String @id @default(cuid())
+  enrollmentId String
+  sessionId    String
+  recorderId   String
+  status       AttendanceStatus
+  notes        String?
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  session      TrainingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  recorder     User @relation("AttendanceRecorder", fields: [recorderId], references: [id])
+  recordedAt   DateTime @default(now())
+  @@unique([enrollmentId, sessionId])
+  @@index([sessionId, status])
+}
+
+model AuditLog {
+  id        String @id @default(cuid())
+  actorId   String
+  action    String
+  entity    String
+  entityId  String
+  metadata  Json?
+  actor     User @relation("AuditActor", fields: [actorId], references: [id])
+  createdAt DateTime @default(now())
+  @@index([actorId, createdAt])
+  @@index([entity, entityId])
+}
+
+
+model TrainerProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  staffNumber     String   @unique
+  phone           String?
+  birthDate       DateTime?
+  address         String?
+  qualification   String?
+  experienceYears Int      @default(0)
+  employmentStatus String  @default("ACTIVE")
+  notes           String?
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialties     TrainerSpecialty[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  @@index([employmentStatus])
+}
+
+model TrainerSpecialty {
+  trainerId  String
+  specialtyId String
+  trainer    TrainerProfile @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  specialty  Specialty @relation(fields: [specialtyId], references: [id], onDelete: Cascade)
+  @@id([trainerId, specialtyId])
+  @@index([specialtyId])
+}
+
+
+model Subject {
+  id          String   @id @default(cuid())
+  name        String
+  code        String?  @unique
+  weeklyHours Int      @default(0)
+  specialtyId String
+  specialty   Specialty @relation(fields: [specialtyId], references: [id], onDelete: Restrict)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@unique([name, specialtyId])
+  @@index([specialtyId, active])
+}
